@@ -187,6 +187,9 @@ global inherited sharing class DML implements Committable {
         Boolean hasFailures();
         List<SObject> failures();
         List<Error> errors();
+        // Usage
+        Integer dmlStatements();
+        Integer dmlRows();
     }
 
     global interface OperationResult {
@@ -204,6 +207,8 @@ global inherited sharing class DML implements Committable {
         List<SObject> failures();
         // Details
         List<RecordResult> recordResults();
+        // Usage
+        Integer dmlStatements();
     }
 
     global interface RecordResult {
@@ -1248,6 +1253,26 @@ global inherited sharing class DML implements Committable {
 
             return errors;
         }
+
+        public Integer dmlStatements() {
+            Integer dmlStatements = 0;
+
+            for (OperationResult operationResult : this.all()) {
+                dmlStatements += operationResult.dmlStatements();
+            }
+
+            return dmlStatements;
+        }
+
+        public Integer dmlRows() {
+            Integer dmlRows = 0;
+
+            for (OperationResult operationResult : this.all()) {
+                dmlRows += operationResult.records().size();
+            }
+
+            return dmlRows;
+        }
     }
 
     private class Configuration {
@@ -1342,7 +1367,9 @@ global inherited sharing class DML implements Committable {
         }
 
         private OperationResult executeChunk(List<SObject> recordsToProcess) {
-            ExecutionResult result = new ExecutionResult(this.getOperationType(), this.objectType, this.operationId).setRecords(recordsToProcess);
+            ExecutionResult result = new ExecutionResult(this.getOperationType(), this.objectType, this.operationId)
+                .setRecords(recordsToProcess)
+                .setDmlStatements(this.getDmlStatementsPerChunk());
 
             DmlMock dmlMock = mockByDmlIdentifier.get(this.globalConfiguration.dmlIdentifier);
 
@@ -1442,6 +1469,10 @@ global inherited sharing class DML implements Committable {
             }
 
             return chunks;
+        }
+
+        protected virtual Integer getDmlStatementsPerChunk() {
+            return 1;
         }
 
         protected abstract OperationType getOperationType();
@@ -1614,6 +1645,10 @@ global inherited sharing class DML implements Committable {
 
         protected override String bucketKey() {
             return super.bucketKey() + '_' + this.isHardDelete;
+        }
+
+        protected override Integer getDmlStatementsPerChunk() {
+            return this.isHardDelete ? 2 : 1; // Database.emptyRecycleBin is a second DML statement
         }
 
         protected override OperationType getOperationType() {
@@ -1819,6 +1854,7 @@ global inherited sharing class DML implements Committable {
         private List<Error> errors = new List<Error>();
         private Exception dmlException;
         private String operationId;
+        private Integer dmlStatements = 0;
 
         private DmlOperationResult(OperationType type, SObjectType objectType) {
             this.type = type;
@@ -1865,6 +1901,10 @@ global inherited sharing class DML implements Committable {
             return this.recordResults;
         }
 
+        public Integer dmlStatements() {
+            return this.dmlStatements;
+        }
+
         private void addRecordResults(List<RecordResult> recordResults) {
             this.recordResults.addAll(recordResults);
 
@@ -1896,6 +1936,11 @@ global inherited sharing class DML implements Committable {
             return this;
         }
 
+        private ExecutionResult setDmlStatements(Integer dmlStatements) {
+            this.dmlStatements = dmlStatements;
+            return this;
+        }
+
         private ExecutionResult setException(Exception dmlException) {
             this.dmlException = dmlException;
             return this;
@@ -1911,6 +1956,7 @@ global inherited sharing class DML implements Committable {
             this.addRecordResults(recordResult.recordResults());
             this.records.addAll(recordResult.records());
             this.operationId = this.operationId ?? recordResult.operationId();
+            this.dmlStatements += recordResult.dmlStatements();
             return this;
         }
     }

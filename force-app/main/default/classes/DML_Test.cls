@@ -4299,6 +4299,128 @@ private class DML_Test {
         Assert.areEqual(3, result.records().size(), 'Operation result should contain records from all chunks.');
     }
 
+    @IsTest
+    static void dmlStatementsMatchLimits() {
+        // Setup
+        List<Account> accounts = new List<Account>{ getAccount(1), getAccount(2), getAccount(3), getAccount(4), getAccount(5) };
+
+        // Test
+        Test.startTest();
+        Integer dmlStatementsBefore = Limits.getDMLStatements();
+
+        DML.Result result = new DML().toInsert(accounts).chunkSize(2).commitWork();
+
+        Integer dmlStatementsAfter = Limits.getDMLStatements();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(dmlStatementsAfter - dmlStatementsBefore, result.dmlStatements(), 'Result should count the DML statements that were executed.');
+        Assert.areEqual(3, result.insertsOf(Account.SObjectType).dmlStatements(), 'Operation result should count 3 statements (5 records in chunks of 2).');
+        Assert.areEqual(5, result.dmlRows(), 'Result should count all processed records.');
+    }
+
+    @IsTest
+    static void dmlStatementsWithChunkSizeWithMocking() {
+        // Setup
+        List<Account> accounts = new List<Account>();
+
+        for (Integer i = 0; i < 450; i++) {
+            accounts.add(getAccount(i));
+        }
+
+        DML.mock('dmlMockId').allInserts();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML().chunkSize(200).toInsert(accounts).identifier('dmlMockId').commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(3, result.insertsOf(Account.SObjectType).dmlStatements(), 'Mocked chunks should be counted (200 + 200 + 50).');
+        Assert.areEqual(3, result.dmlStatements(), 'Result should count the statements of every operation.');
+        Assert.areEqual(450, result.dmlRows(), 'Result should count all processed records.');
+    }
+
+    @IsTest
+    static void dmlStatementsForHardDelete() {
+        // Setup
+        Account account1 = getAccount(1);
+        account1.Id = DML.randomIdGenerator.get(Account.SObjectType);
+
+        DML.mock('dmlMockId').allDeletes();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML().toHardDelete(account1).identifier('dmlMockId').commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(2, result.deletesOf(Account.SObjectType).dmlStatements(), 'Hard delete should count the delete and the empty recycle bin statements.');
+        Assert.areEqual(1, result.dmlRows(), 'Result should count the deleted record once.');
+    }
+
+    @IsTest
+    static void dmlStatementsAcrossOperationsAndDependencies() {
+        // Setup
+        Account account1 = getAccount(1);
+        Contact contact1 = getContact(1);
+        Account existingAccount = new Account(Id = DML.randomIdGenerator.get(Account.SObjectType), Name = 'Existing Account');
+
+        DML.mock('dmlMockId').allDmls();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML()
+            .toInsert(account1)
+            .toInsert(DML.Record(contact1).withRelationship(Contact.AccountId, account1))
+            .toUpdate(existingAccount)
+            .identifier('dmlMockId')
+            .commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(1, result.insertsOf(Account.SObjectType).dmlStatements(), 'Account insert should be counted as 1 statement.');
+        Assert.areEqual(1, result.insertsOf(Contact.SObjectType).dmlStatements(), 'Contact insert should be counted as 1 statement.');
+        Assert.areEqual(1, result.updatesOf(Account.SObjectType).dmlStatements(), 'Account update should be counted as 1 statement.');
+        Assert.areEqual(3, result.dmlStatements(), 'Result should count the statements of every operation.');
+        Assert.areEqual(3, result.dmlRows(), 'Result should count the records of every operation.');
+    }
+
+    @IsTest
+    static void dmlStatementsAcrossCommitsWithSameIdentifier() {
+        // Setup
+        DML.mock('dmlMockId').allInserts();
+
+        // Test
+        Test.startTest();
+        new DML().toInsert(getAccount(1)).identifier('dmlMockId').commitWork();
+        new DML().toInsert(getAccount(2)).identifier('dmlMockId').commitWork();
+        Test.stopTest();
+
+        // Verify
+        DML.Result result = DML.retrieveResultFor('dmlMockId');
+
+        Assert.areEqual(2, result.insertsOf(Account.SObjectType).dmlStatements(), 'Commits with the same identifier should add up their statements.');
+        Assert.areEqual(2, result.dmlStatements(), 'Result should count the statements of both commits.');
+        Assert.areEqual(2, result.dmlRows(), 'Result should count the records of both commits.');
+    }
+
+    @IsTest
+    static void dmlStatementsForImmediateOperation() {
+        // Setup
+        List<Account> accounts = new List<Account>{ getAccount(1), getAccount(2), getAccount(3) };
+
+        DML.mock('dmlMockId').allInserts();
+
+        // Test
+        Test.startTest();
+        DML.OperationResult result = new DML().chunkSize(2).identifier('dmlMockId').insertImmediately(accounts);
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(2, result.dmlStatements(), 'Immediate operation should count its statements (3 records in chunks of 2).');
+    }
+
     public class TestLogger implements DML.Logger {
         private DML.OperationResult capturedResult;
 
