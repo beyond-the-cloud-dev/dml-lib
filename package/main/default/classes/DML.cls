@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Beyond The Cloud Sp. z o.o. (BeyondTheCloud.Dev)
  * Licensed under the MIT License (https://github.com/beyond-the-cloud-dev/dml-lib/blob/main/LICENSE)
  *
- * v4.1.1
+ * v4.2.0
  *
  * PMD False Positives:
  * - MethodNamingConventions: Some methods are uppercase to indicate that they are "constructors" of other internal classes
@@ -854,7 +854,7 @@ global inherited sharing class DML implements Committable {
 
         private DefaultOrchestrator(Configuration configuration) {
             this.linearOrchestrator = new LinearOrchestrator(configuration);
-            this.dependencyOrchestrator = new DependencyOrchestrator();
+            this.dependencyOrchestrator = new DependencyOrchestrator(configuration);
         }
 
         public void register(DmlOperation operation, Records records) {
@@ -878,9 +878,15 @@ global inherited sharing class DML implements Committable {
 
     private inherited sharing class DependencyOrchestrator implements Orchestrator {
         private Map<Id, EnhancedRecord> enhancedRecordsById = new Map<Id, EnhancedRecord>();
+        private Map<String, OperationBucket> bucketByKey = new Map<String, OperationBucket>();
         private List<EnhancedRecord> enhancedRecords = new List<EnhancedRecord>();
 
         private OrderDependencyGraph orderDependencyGraph = new OrderDependencyGraph();
+        private Configuration configuration;
+
+        private DependencyOrchestrator(Configuration configuration) {
+            this.configuration = configuration;
+        }
 
         public void register(DmlOperation operation, Records records) {
             for (Record record : records.get()) {
@@ -893,6 +899,23 @@ global inherited sharing class DML implements Committable {
 
             enhancedRecord.setOperation(operation);
 
+            this.assignRecordToBucket(operation, enhancedRecord);
+        }
+
+        private void assignRecordToBucket(DmlOperation operation, EnhancedRecord enhancedRecord) {
+            OperationBucket operationBucket = this.bucketByKey.get(operation.bucketKey());
+
+            if (operationBucket == null) {
+                operationBucket = new OperationBucket(operation, this.configuration);
+                this.bucketByKey.put(operation.bucketKey(), operationBucket);
+            }
+
+            if (operationBucket.hasDuplicate(enhancedRecord)) {
+                operationBucket.executeDuplicateStrategy(enhancedRecord);
+                return;
+            }
+
+            operationBucket.add(enhancedRecord);
             this.enhancedRecords.add(enhancedRecord);
         }
 

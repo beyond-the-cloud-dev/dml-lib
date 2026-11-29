@@ -42,7 +42,7 @@ new DML()
 Use `combineOnDuplicate()` to automatically merge duplicate registrations into a single record. When the same record ID is registered multiple times, field values from later registrations override earlier ones, while preserving fields that are only set in earlier registrations. Relationships declared with `withRelationship()` on a combined registration are carried over to the surviving record, and the method can appear anywhere in the chain — before or after the registrations it applies to.
 
 ::: info
-`combineOnDuplicate()` applies to update, merge, delete, undelete and publish. Inserts and upserts are resolved through the dependency graph, where a record registered twice is always rejected.
+`combineOnDuplicate()` applies to update, upsert, merge, delete, undelete and publish. Inserts are resolved through the dependency graph, where a record registered twice is always rejected.
 :::
 
 **Signature**
@@ -138,7 +138,7 @@ When a validation rule is still violated at execution time (for example, updatin
 Two checks still run at registration time:
 
 - The `toMerge` merge-to record must have an Id when `toMerge()` is called — the master record identifies the merge operation itself, so it cannot receive its Id from an insert in the same unit of work.
-- [Duplicate detection](#deduplication-strategy) rejects the same record registered twice, for every operation. Update, merge, delete, undelete and publish support `combineOnDuplicate()`, so their message points to it. Inserts and upserts are dependency-resolved and cannot be combined, so they throw `Duplicate records found during registration. Fix the code.` Records that merely hold equal field values are not duplicates — they are separate records and are inserted separately, matching standard DML.
+- [Duplicate detection](#deduplication-strategy) rejects the same record registered twice, for every operation. Update, upsert, merge, delete, undelete and publish support `combineOnDuplicate()`, so their message points to it. Inserts are dependency-resolved and cannot be combined, so they throw `Duplicate records found during registration. Fix the code.` Records that merely hold equal field values are not duplicates — they are separate records and are inserted separately, matching standard DML.
 
 ::: warning
 `commitWork()` does not use a savepoint. If a validation exception is thrown mid-commit, operations that already executed stay committed. Use `commitTransaction()` when the whole unit of work must be atomic — see [Rollback](/architecture/rollback).

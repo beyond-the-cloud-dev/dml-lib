@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Beyond The Cloud Sp. z o.o. (BeyondTheCloud.Dev)
  * Licensed under the MIT License (https://github.com/beyond-the-cloud-dev/dml-lib/blob/main/LICENSE)
  *
- * v4.1.1
+ * v4.2.0
  *
  * PMD False Positives:
  * - CyclomaticComplexity: It is a library and we tried to put everything into ONE class
@@ -4021,7 +4021,68 @@ private class DML_Test {
 
         // Verify
         Assert.isNotNull(expectedException, 'Expected exception to be thrown.');
-        Assert.areEqual('Duplicate records found during registration. Fix the code.', expectedException.getMessage(), 'Expected exception message should be thrown.');
+        Assert.areEqual(
+            'Duplicate records found during registration. Fix the code or use the combineOnDuplicate() method.',
+            expectedException.getMessage(),
+            'Expected exception message should be thrown.'
+        );
+    }
+
+    @IsTest
+    static void toUpsertSameRecordTwiceWithCombineOnDuplicate() {
+        // Setup
+        Id accountId = DML.randomIdGenerator.get(Account.SObjectType);
+
+        DML.mock('dmlMockId').allUpserts();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML()
+            .combineOnDuplicate()
+            .toUpsert(new Account(Id = accountId, Name = 'Test Account 1', Website = 'mywebsite.com'))
+            .toUpsert(new Account(Id = accountId, Name = 'Test Account 2'))
+            .identifier('dmlMockId')
+            .commitWork();
+        Test.stopTest();
+
+        // Verify
+        DML.OperationResult operationResult = result.upsertsOf(Account.SObjectType);
+        Account combinedAccount = (Account) operationResult.records()[0];
+
+        Assert.areEqual(1, operationResult.records().size(), 'Records should be combined into one.');
+        Assert.areEqual(accountId, combinedAccount.Id, 'Combined record should keep the Id.');
+        Assert.areEqual('Test Account 2', combinedAccount.Name, 'Later registration should override the field value.');
+        Assert.areEqual('mywebsite.com', combinedAccount.Website, 'Field set only in the earlier registration should be kept.');
+    }
+
+    @IsTest
+    static void toUpsertSameRecordTwiceWithCombineOnDuplicateKeepsRelationship() {
+        // Setup
+        Id contactId = DML.randomIdGenerator.get(Contact.SObjectType);
+        Account account1 = getAccount(1);
+
+        DML.mock('dmlMockId').allDmls();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML()
+            .combineOnDuplicate()
+            .toUpsert(new Contact(Id = contactId, LastName = 'Doe'))
+            .toUpsert(DML.Record(new Contact(Id = contactId, FirstName = 'John')).withRelationship(Contact.AccountId, account1))
+            .toInsert(account1)
+            .identifier('dmlMockId')
+            .commitWork();
+        Test.stopTest();
+
+        // Verify
+        DML.OperationResult operationResult = result.upsertsOf(Contact.SObjectType);
+        Contact combinedContact = (Contact) operationResult.records()[0];
+
+        Assert.areEqual(1, operationResult.records().size(), 'Records should be combined into one.');
+        Assert.areEqual('Doe', combinedContact.LastName, 'Field set only in the earlier registration should be kept.');
+        Assert.areEqual('John', combinedContact.FirstName, 'Field from the later registration should be added.');
+        Assert.isNotNull(account1.Id, 'Account should be inserted.');
+        Assert.areEqual(account1.Id, combinedContact.AccountId, 'Combined record should keep the relationship to the account registered after it.');
     }
 
     @IsTest
