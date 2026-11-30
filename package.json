@@ -15,7 +15,7 @@
     "prepare": "husky",
     "precommit": "lint-staged",
     "docs:dev": "vitepress dev website",
-    "docs:build": "vitepress build website",
+    "docs:build": "node scripts/sync-install-ids.mjs && vitepress build website",
     "docs:preview": "vitepress preview website"
   },
   "devDependencies": {
