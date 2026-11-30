@@ -97,7 +97,7 @@ static void shouldCreateAccount() {
 
 ## Installation
 
-Install DML Lib as an unlocked package (`btcdev` namespace), as an unmanaged package, or deploy the source directly. Package links are on the [Installation](https://dml.beyondthecloud.dev/installation) page.
+Install DML Lib as an unlocked package (`btcdev` namespace) or deploy the source directly. Package links are on the [Installation](https://dml.beyondthecloud.dev/installation) page.
 
 <a href="https://githubsfdeploy.herokuapp.com?owner=beyond-the-cloud-dev&repo=dml-lib&ref=main">
   <img alt="Deploy to Salesforce"

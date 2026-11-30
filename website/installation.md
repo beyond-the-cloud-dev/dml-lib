@@ -16,16 +16,6 @@ Install the DML Lib unlocked package with `btcdev` namespace to your Salesforce 
 
 [Install on Production](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tP6000003tCV3IAM)
 
-## Install via Unmanaged Package
-
-Install the DML Lib unmanaged package without namespace to your Salesforce environment:
-
-`/packaging/installPackage.apexp?p0=04tP60000029HoT`
-
-[Install on Sandbox](https://test.salesforce.com/packaging/installPackage.apexp?p0=04tP60000029HoT)
-
-[Install on Production](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tP60000029HoT)
-
 ## Deploy via Button
 
 Click the button below to deploy DML Lib to your environment.
