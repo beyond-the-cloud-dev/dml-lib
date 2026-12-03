@@ -73,6 +73,10 @@ The two records will be merged into one before the DML operation:
 
 Result: `new Account(Id = account.Id, Name = 'New Account 2', Website = 'mywebsite.com')` will be updated.
 
+::: warning
+Every populated value of a later registration is copied to the first one. A queried record that holds a parent record, a subquery or a read-only field cannot be copied, and its registration throws `System.SObjectException: Invalid field Account for Contact`. See [Register Minimal Records](#register-minimal-records).
+:::
+
 ## Registration Order
 
 DML Lib uses Kahn's algorithm (topological sort) to resolve dependencies between records and commit them in the correct order. You can register records in any order — DML Lib will automatically determine the proper execution sequence.
@@ -200,3 +204,40 @@ Despite registering 17 records, only **12 DML statements** are executed.
 ::: tip
 No matter how you register records - in any order, across multiple method calls, or with complex relationships - DML Lib guarantees the minimal number of DML statements while respecting all dependencies.
 :::
+
+## Best Practices
+
+### Register Minimal Records
+
+Register a record that holds only the Id and the fields you want to change, not the record you queried. A queried record carries every field of the query, and all of them are registered.
+
+```apex
+Contact contact = [SELECT Id, LastName, Account.Name FROM Contact LIMIT 1];
+
+// Avoid: registers LastName and the parent Account as well
+contact.Title = 'CEO';
+
+new DML()
+    .toUpdate(contact)
+    .commitWork();
+
+// Recommended: registers only the Id and the changed field
+new DML()
+    .toUpdate(new Contact(Id = contact.Id, Title = 'CEO'))
+    .commitWork();
+```
+
+[`DML.Record(recordId)`](/dml/record-builders#by-record-id) builds such a record from an Id: `DML.Record(contact.Id).with(Contact.Title, 'CEO')`.
+
+A queried record causes two problems:
+
+- **Stale values** — fields you did not change are written back with the values they had when they were queried. With [`combineOnDuplicate()`](#combineonduplicate), a queried record registered later also overrides those fields on the earlier registrations.
+- **Values that cannot be combined** — a parent record (`Account.Name`), a subquery (`(SELECT Id FROM Contacts)`) and a read-only field (`Contact.Name`) are populated on a queried record, but they cannot be copied to another record. `combineOnDuplicate()` throws when such a record is registered after another registration of the same record:
+
+```apex
+new DML()
+    .combineOnDuplicate()
+    .toUpdate(new Contact(Id = contact.Id, Title = 'CEO'))
+    .toUpdate(contact) // Throws: System.SObjectException: Invalid field Account for Contact
+    .commitWork();
+```

@@ -2264,6 +2264,37 @@ private class DML_Full_Test {
     }
 
     @IsTest
+    static void toMergeAfterFailedRegistration() {
+        // Setup
+        Account masterAccount = getAccount(1);
+        Account duplicateAccount = getAccount(2);
+        insert as system new List<Account>{ masterAccount, duplicateAccount };
+
+        Id missingDuplicateId = null;
+        DML.Committable db = new DML();
+        DmlException expectedException = null;
+
+        // Test
+        Test.startTest();
+        try {
+            db.toMerge(new Account(Id = masterAccount.Id, Description = 'Failed registration'), missingDuplicateId);
+        } catch (DmlException e) {
+            expectedException = e;
+        }
+
+        db.toMerge(new Account(Id = masterAccount.Id, Description = 'Valid registration'), duplicateAccount.Id).commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.isNotNull(expectedException, 'Expected exception to be thrown.');
+        Assert.areEqual(
+            'Valid registration',
+            [SELECT Description FROM Account WHERE Id = :masterAccount.Id].Description,
+            'Master record of the failed registration should not be used.'
+        );
+    }
+
+    @IsTest
     static void toMergeLeads() {
         // Setup
         Lead masterLead = getLead(1);
@@ -8673,27 +8704,6 @@ private class DML_Full_Test {
     }
 
     @IsTest
-    static void combineOnDuplicateWithParentRelationshipField() {
-        // Setup
-        Account account1 = getAccount(1);
-        insert as system account1;
-
-        Contact contact1 = getContact(1);
-        contact1.AccountId = account1.Id;
-        insert as system contact1;
-
-        Contact queriedContact = [SELECT Id, LastName, Account.Name FROM Contact WHERE Id = :contact1.Id];
-
-        // Test
-        Test.startTest();
-        new DML().combineOnDuplicate().toUpdate(new Contact(Id = contact1.Id, Title = 'Test Title')).toUpdate(queriedContact).commitWork();
-        Test.stopTest();
-
-        // Verify
-        Assert.areEqual('Test Title', [SELECT Title FROM Contact WHERE Id = :contact1.Id].Title, 'Combined record should keep the field value.');
-    }
-
-    @IsTest
     static void combineOnDuplicateKeepsRelationship() {
         // Setup
         Id accountId = DML.randomIdGenerator.get(Account.SObjectType);
@@ -9179,6 +9189,289 @@ private class DML_Full_Test {
 
         // Verify
         Assert.areEqual(2, result.dmlStatements(), 'Immediate operation should count its statements (3 records in chunks of 2).');
+    }
+
+    @IsTest
+    static void combineOnDuplicateOverridesWithNull() {
+        // Setup
+        Id accountId = DML.randomIdGenerator.get(Account.SObjectType);
+
+        DML.mock('dmlMockId').allUpdates();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML()
+            .combineOnDuplicate()
+            .toUpdate(new Account(Id = accountId, Website = 'mywebsite.com', Description = 'Combined'))
+            .toUpdate(new Account(Id = accountId, Website = null))
+            .identifier('dmlMockId')
+            .commitWork();
+        Test.stopTest();
+
+        // Verify
+        Account combinedAccount = (Account) result.updatesOf(Account.SObjectType).records()[0];
+
+        Assert.isNull(combinedAccount.Website, 'Later registration should override the field value with null.');
+        Assert.areEqual('Combined', combinedAccount.Description, 'Field set only in the earlier registration should be kept.');
+    }
+
+    @IsTest
+    static void combineOnDuplicateForMultipleObjectTypes() {
+        // Setup
+        Id accountId = DML.randomIdGenerator.get(Account.SObjectType);
+        Id contactId = DML.randomIdGenerator.get(Contact.SObjectType);
+
+        DML.mock('dmlMockId').allUpdates();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML()
+            .combineOnDuplicate()
+            .toUpdate(new Account(Id = accountId, Website = 'mywebsite.com'))
+            .toUpdate(new Contact(Id = contactId, LastName = 'Doe'))
+            .toUpdate(new Account(Id = accountId, Description = 'Combined'))
+            .toUpdate(new Contact(Id = contactId, Department = 'Sales'))
+            .identifier('dmlMockId')
+            .commitWork();
+        Test.stopTest();
+
+        // Verify
+        Account combinedAccount = (Account) result.updatesOf(Account.SObjectType).records()[0];
+        Contact combinedContact = (Contact) result.updatesOf(Contact.SObjectType).records()[0];
+
+        Assert.areEqual(1, result.updatesOf(Account.SObjectType).records().size(), 'Accounts should be combined into one.');
+        Assert.areEqual(1, result.updatesOf(Contact.SObjectType).records().size(), 'Contacts should be combined into one.');
+        Assert.areEqual('mywebsite.com', combinedAccount.Website, 'Account field set only in the earlier registration should be kept.');
+        Assert.areEqual('Combined', combinedAccount.Description, 'Account field from the later registration should be added.');
+        Assert.areEqual('Doe', combinedContact.LastName, 'Contact field set only in the earlier registration should be kept.');
+        Assert.areEqual('Sales', combinedContact.Department, 'Contact field from the later registration should be added.');
+    }
+
+    @IsTest
+    static void combineOnDuplicateAcrossRegistrationMethods() {
+        // Setup
+        Id accountId = DML.randomIdGenerator.get(Account.SObjectType);
+
+        DML.mock('dmlMockId').allUpdates();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML()
+            .combineOnDuplicate()
+            .toUpdate(new Account(Id = accountId, Description = 'Combined'))
+            .toUpdate(DML.Record(accountId).with(Account.Website, 'mywebsite.com'))
+            .toUpdate(new List<Account>{ new Account(Id = accountId, Phone = '123456789') })
+            .toUpdate(DML.Records(new List<Account>{ new Account(Id = accountId) }).with(Account.Fax, '987654321'))
+            .identifier('dmlMockId')
+            .commitWork();
+        Test.stopTest();
+
+        // Verify
+        DML.OperationResult operationResult = result.updatesOf(Account.SObjectType);
+        Account combinedAccount = (Account) operationResult.records()[0];
+
+        Assert.areEqual(1, operationResult.records().size(), 'Records should be combined into one.');
+        Assert.areEqual('Combined', combinedAccount.Description, 'Field registered with an SObject should be kept.');
+        Assert.areEqual('mywebsite.com', combinedAccount.Website, 'Field registered with DML.Record should be added.');
+        Assert.areEqual('123456789', combinedAccount.Phone, 'Field registered with a list should be added.');
+        Assert.areEqual('987654321', combinedAccount.Fax, 'Field registered with DML.Records should be added.');
+    }
+
+    @IsTest
+    static void customOperationOrderWithCombineOnDuplicate() {
+        // Setup
+        Id accountId = DML.randomIdGenerator.get(Account.SObjectType);
+
+        DML.mock('dmlMockId').allUpdates();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML(new List<DML.OperationType>{ DML.OperationType.UPDATE_DML })
+            .combineOnDuplicate()
+            .toUpdate(new Account(Id = accountId, Website = 'mywebsite.com'))
+            .toUpdate(new Account(Id = accountId, Description = 'Combined'))
+            .identifier('dmlMockId')
+            .commitWork();
+        Test.stopTest();
+
+        // Verify
+        Account combinedAccount = (Account) result.updatesOf(Account.SObjectType).records()[0];
+
+        Assert.areEqual(1, result.updatesOf(Account.SObjectType).records().size(), 'Records should be combined into one.');
+        Assert.areEqual('mywebsite.com', combinedAccount.Website, 'Field set only in the earlier registration should be kept.');
+        Assert.areEqual('Combined', combinedAccount.Description, 'Field from the later registration should be added.');
+    }
+
+    @IsTest
+    static void customOperationOrderSameRecordTwice() {
+        // Setup
+        Id accountId = DML.randomIdGenerator.get(Account.SObjectType);
+
+        DmlException expectedException = null;
+
+        // Test
+        Test.startTest();
+        try {
+            new DML(new List<DML.OperationType>{ DML.OperationType.UPDATE_DML })
+                .toUpdate(new Account(Id = accountId, Website = 'mywebsite.com'))
+                .toUpdate(new Account(Id = accountId, Description = 'Combined'));
+        } catch (DmlException e) {
+            expectedException = e;
+        }
+        Test.stopTest();
+
+        // Verify
+        Assert.isNotNull(expectedException, 'Expected exception to be thrown.');
+        Assert.areEqual(
+            'Duplicate records found during registration. Fix the code or use the combineOnDuplicate() method.',
+            expectedException.getMessage(),
+            'Expected exception message should be thrown.'
+        );
+    }
+
+    @IsTest
+    static void toDeleteAndToHardDeleteInOneCommitWithMocking() {
+        // Setup
+        Account account1 = new Account(Id = DML.randomIdGenerator.get(Account.SObjectType));
+        Account account2 = new Account(Id = DML.randomIdGenerator.get(Account.SObjectType));
+
+        DML.mock('dmlMockId').allDeletes();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML().toDelete(account1).toHardDelete(account2).identifier('dmlMockId').commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(2, result.deletesOf(Account.SObjectType).records().size(), 'Deleted operation result should contain both records.');
+        Assert.areEqual(3, result.deletesOf(Account.SObjectType).dmlStatements(), 'Delete should count 1 statement and hard delete 2 statements.');
+    }
+
+    @IsTest
+    static void toUpsertByIdAndByExternalIdFieldInOneCommitWithMocking() {
+        // Setup
+        Account account1 = getAccount(1);
+        Account account2 = getAccount(2);
+
+        DML.mock('dmlMockId').allUpserts();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML().toUpsert(account1).toUpsert(account2, Account.Name).identifier('dmlMockId').commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(2, result.upsertsOf(Account.SObjectType).records().size(), 'Upserted operation result should contain both records.');
+        Assert.areEqual(2, result.upsertsOf(Account.SObjectType).dmlStatements(), 'Upserts matched by different fields should be executed in separate statements.');
+    }
+
+    @IsTest
+    static void toMergeWithMultipleMasterRecordsWithMocking() {
+        // Setup
+        Account masterAccount1 = new Account(Id = DML.randomIdGenerator.get(Account.SObjectType));
+        Account masterAccount2 = new Account(Id = DML.randomIdGenerator.get(Account.SObjectType));
+        Account duplicateAccount1 = new Account(Id = DML.randomIdGenerator.get(Account.SObjectType));
+        Account duplicateAccount2 = new Account(Id = DML.randomIdGenerator.get(Account.SObjectType));
+        Account duplicateAccount3 = new Account(Id = DML.randomIdGenerator.get(Account.SObjectType));
+
+        DML.mock('dmlMockId').allMerges();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML()
+            .toMerge(masterAccount1, duplicateAccount1)
+            .toMerge(masterAccount2, duplicateAccount2)
+            .toMerge(masterAccount1, duplicateAccount3)
+            .identifier('dmlMockId')
+            .commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(3, result.mergesOf(Account.SObjectType).records().size(), 'Merged operation result should contain all duplicate records.');
+        Assert.areEqual(2, result.mergesOf(Account.SObjectType).dmlStatements(), 'Duplicates of the same master record should be merged in one statement.');
+    }
+
+    @IsTest
+    static void operationIdIsSharedWithinOperation() {
+        // Setup
+        DML.mock('dmlMockId').allDmls();
+
+        // Test
+        Test.startTest();
+        DML.Committable db = new DML().identifier('dmlMockId');
+
+        String firstInsertOperationId = db.insertImmediately(getAccount(1)).operationId();
+        String secondInsertOperationId = db.insertImmediately(getAccount(2)).operationId();
+        String registeredInsertOperationId = db.toInsert(getAccount(3)).commitWork().insertsOf(Account.SObjectType).operationId();
+        String upsertOperationId = db.upsertImmediately(getAccount(4)).operationId();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(firstInsertOperationId, secondInsertOperationId, 'Immediate operations of the same type and object should share the operation id.');
+        Assert.areEqual(firstInsertOperationId, registeredInsertOperationId, 'Registered operation of the same type and object should share the operation id.');
+        Assert.areNotEqual(firstInsertOperationId, upsertOperationId, 'Operation of another type should have its own operation id.');
+    }
+
+    @IsTest
+    static void toUpdateSameRecordAfterCommitWithMocking() {
+        // Setup
+        Id accountId = DML.randomIdGenerator.get(Account.SObjectType);
+
+        DML.mock('dmlMockId').allUpdates();
+
+        // Test
+        Test.startTest();
+        DML.Committable db = new DML().identifier('dmlMockId');
+
+        DML.Result firstResult = db.toUpdate(new Account(Id = accountId, Name = 'Test Account 1')).commitWork();
+        DML.Result secondResult = db.toUpdate(new Account(Id = accountId, Name = 'Test Account 2')).commitWork();
+        Test.stopTest();
+
+        // Verify
+        List<SObject> firstRecords = firstResult.updatesOf(Account.SObjectType).records();
+        List<SObject> secondRecords = secondResult.updatesOf(Account.SObjectType).records();
+
+        Assert.areEqual(1, firstRecords.size(), 'First commit should contain the record registered before it.');
+        Assert.areEqual(1, secondRecords.size(), 'Second commit should contain only the record registered after the first commit.');
+        Assert.areEqual('Test Account 1', ((Account) firstRecords[0]).Name, 'First commit should keep its own record.');
+        Assert.areEqual('Test Account 2', ((Account) secondRecords[0]).Name, 'Record registered after the first commit should not be combined with the committed one.');
+    }
+
+    @IsTest
+    static void toInsertSingleRecordWhenIdIsBlankWithMocking() {
+        // Setup
+        Account newAccount = getAccount(1);
+        newAccount.put('Id', '');
+
+        DML.mock('dmlMockId').allInserts();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML().toInsert(newAccount).identifier('dmlMockId').commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(1, result.insertsOf(Account.SObjectType).successes().size(), 'Record with a blank Id should be inserted as a new record.');
+        Assert.isTrue(String.isNotBlank(newAccount.Id), 'Inserted record should have an Id.');
+    }
+
+    @IsTest
+    static void toUpsertMultipleRecordsWhenIdIsBlankWithMocking() {
+        // Setup
+        Account account1 = getAccount(1);
+        Account account2 = getAccount(2);
+        account1.put('Id', '');
+        account2.put('Id', '');
+
+        DML.mock('dmlMockId').allUpserts();
+
+        // Test
+        Test.startTest();
+        DML.Result result = new DML().toUpsert(account1).toUpsert(account2).identifier('dmlMockId').commitWork();
+        Test.stopTest();
+
+        // Verify
+        Assert.areEqual(2, result.upsertsOf(Account.SObjectType).successes().size(), 'Records with a blank Id should not be treated as duplicates.');
     }
 
     public class TestLogger implements DML.Logger {
