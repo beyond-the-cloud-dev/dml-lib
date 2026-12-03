@@ -53,6 +53,8 @@ erDiagram
         Boolean hasFailures()
         List~SObject~ failures()
         List~Error~ errors()
+        Integer dmlStatements()
+        Integer dmlRows()
     }
 
     OperationResult {
@@ -65,6 +67,7 @@ erDiagram
         List~RecordResult~ recordResults()
         List~Error~ errors()
         Exception exception()
+        Integer dmlStatements()
     }
 
     RecordResult {
@@ -193,6 +196,38 @@ if (result.hasFailures()) {
 
 `failures()` and `errors()` follow the order of `all()`. To see which error belongs to which record, use `recordResults()` on each `OperationResult`.
 
+### Count DML Statements and Rows
+
+Count the DML statements DML Lib issued and the records it processed. Use it to assert batching, dependency ordering or [chunk size](/configuration/chunk-size) in tests, including mocked ones, or to log what a commit used.
+
+**Signatures**
+
+```apex
+Integer dmlStatements(); // DML statements issued, across every operation and SObject type
+Integer dmlRows();       // Records processed, the total of records().size() of every operation result
+```
+
+**Example**
+
+```apex
+DML.mock('dmlMockId').allInserts();
+
+DML.Result result = new DML()
+    .chunkSize(200)
+    .toInsert(accounts) // 450 accounts
+    .identifier('dmlMockId')
+    .commitWork();
+
+Assert.areEqual(3, result.insertsOf(Account.SObjectType).dmlStatements()); // 200 + 200 + 50, even though mocked
+Assert.areEqual(3, result.dmlStatements());
+Assert.areEqual(450, result.dmlRows());
+```
+
+- Each executed chunk counts as one statement, mocked or not. A hard delete also counts its `Database.emptyRecycleBin` call.
+- Results that combine chunks, dependency waves or several commits under one identifier add up their counts.
+- Only the statements of DML Lib's operations are counted. Unlike `Limits.getDMLStatements()`, DML done by triggers and flows during the commit is not included.
+- Savepoint calls are not counted either, although Salesforce counts them toward the DML statement limit. `commitTransaction()` uses 2 more statements (`Database.setSavepoint` and `Database.releaseSavepoint`), and `dryRun()` uses 3 more (also `Database.rollback`).
+
 ## OperationResult Interface
 
 The `OperationResult` interface provides detailed information about a specific DML operation.
@@ -212,6 +247,7 @@ List<SObject> records();            // All records that were processed
 List<SObject> successes();          // Records that succeeded
 List<SObject> failures();           // Records that failed
 List<RecordResult> recordResults(); // Individual record results
+Integer dmlStatements();            // DML statements issued for this operation, see Count DML Statements and Rows
 ```
 
 ::: info

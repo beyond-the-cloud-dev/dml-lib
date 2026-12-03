@@ -4,6 +4,21 @@ outline: deep
 
 # Changelog
 
+## v4.2.0
+
+**New Features**
+
+- **`combineOnDuplicate()` for Upserts** ([#70](https://github.com/beyond-the-cloud-dev/dml-lib/issues/70)) — `combineOnDuplicate()` now also covers `toUpsert()`. When the same record Id is registered for upsert more than once, the registrations are combined into one record. See [combineOnDuplicate](/architecture/registration#combineonduplicate).
+- **DML Statement and Row Counts** ([#75](https://github.com/beyond-the-cloud-dev/dml-lib/issues/75)) — `dmlStatements()` and `dmlRows()` on `DML.Result`, and `dmlStatements()` on `DML.OperationResult`, count the DML statements DML Lib issued and the records it processed, mocked or not. See [Count DML Statements and Rows](/result#count-dml-statements-and-rows).
+
+**Changes**
+
+- Registration does less work: one operation object is created per operation and SObject type instead of one for every call, and plain SObjects and lists skip the `DML.Record` wrapper steps they do not need.
+- `DML.Result` has two new methods, `dmlStatements()` and `dmlRows()`, and `DML.OperationResult` has `dmlStatements()`. Classes that implement these interfaces must add them.
+- The same record Id registered twice for upsert without `combineOnDuplicate()` now throws from `toUpsert()` instead of `commitWork()`, with the message `Duplicate records found during registration. Fix the code or use the combineOnDuplicate() method.`
+- With `combineOnDuplicate()`, a queried record that holds a parent record or a subquery now throws `System.SObjectException` when it is registered after another registration of the same record. v4.1.1 skipped these values. See [Register Minimal Records](/architecture/registration#register-minimal-records).
+- Documentation: new [Register Minimal Records](/architecture/registration#register-minimal-records) and [Count DML Statements and Rows](/result#count-dml-statements-and-rows) sections. The v4.1.0 documentation is archived; use the version switcher in the top navigation.
+
 ## v4.1.1
 
 **Fixes**
