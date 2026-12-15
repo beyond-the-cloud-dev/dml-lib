@@ -148,21 +148,35 @@ The [logger](/advanced/logger) is discovered automatically — nothing registers
 `dryRun()` executes the whole unit of work inside a savepoint and rolls it back, so validation rules, triggers and dependency errors all surface without persisting anything.
 
 ```apex
-Account newAccount = new Account(Name = 'Acme');
-Contact newContact = new Contact(LastName = 'Smith');
+public with sharing class CustomerService {
+    public List<DML.Error> createCustomer(String companyName, String contactLastName) {
+        DML.Result preview = this.buildUnitOfWork(companyName, contactLastName).allowPartialSuccess().dryRun();
 
-DML.Result preview = new DML()
-    .toInsert(newAccount)
-    .toInsert(DML.Record(newContact).withRelationship(Contact.AccountId, newAccount))
-    .dryRun();
+        if (preview.hasFailures()) {
+            return preview.errors();
+        }
 
-if (!preview.insertsOf(Account.SObjectType).hasFailures()) {
-    new DML()
-        .toInsert(newAccount)
-        .toInsert(DML.Record(newContact).withRelationship(Contact.AccountId, newAccount))
-        .commitWork();
+        this.buildUnitOfWork(companyName, contactLastName).commitWork();
+
+        return new List<DML.Error>();
+    }
+
+    private DML.Committable buildUnitOfWork(String companyName, String contactLastName) {
+        Account newAccount = new Account(Name = companyName);
+        Contact newContact = new Contact(LastName = contactLastName);
+
+        return new DML()
+            .toInsert(newAccount)
+            .toInsert(DML.Record(newContact).withRelationship(Contact.AccountId, newAccount));
+    }
 }
 ```
+
+`allowPartialSuccess()` makes the dry run collect every error in the result. Without it, `dryRun()` throws on the first one.
+
+::: warning
+Build new records for the commit. A rollback does not clear the Ids that the dry run assigned, so registering the same variables for insert again throws `Only records without an Id can be registered as new.`
+:::
 
 ::: warning
 A dry run consumes real DML statements and rows against the transaction's [governor limits](/architecture/rollback) — the rollback does not refund them.
