@@ -104,6 +104,16 @@ Install DML Lib as an unlocked package (`btcdev` namespace), as an unmanaged pac
        src="https://raw.githubusercontent.com/afawcett/githubsfdeploy/master/deploy.png">
 </a>
 
+## AI Skills
+
+Skills that teach AI coding agents (Claude Code, Cursor, Codex, GitHub Copilot) how to save records in one unit of work and mock DML in tests:
+
+```bash
+npx skills add beyond-the-cloud-dev/dml-lib
+```
+
+The files are in [`skills`](./skills). Read more in the [documentation](https://dml.beyondthecloud.dev/ai-skills).
+
 ## Documentation
 
 Everything else (all DML operations, mocking, results, configuration and advanced features) is covered in the [documentation](https://dml.beyondthecloud.dev).
