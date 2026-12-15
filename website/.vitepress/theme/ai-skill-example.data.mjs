@@ -7,7 +7,10 @@ const examples = [
         library: 'DML Lib',
         repo: 'dml-lib',
         prompt: 'Save an account with its contacts. If one fails, save nothing.',
-        before: `Savepoint start = Database.setSavepoint();
+        skill: 'dml-lib-unit-of-work',
+        before: {
+            thought: 'All or nothing. I need a savepoint, an ID copied to each contact and a rollback when something fails.',
+            code: `Savepoint start = Database.setSavepoint();
 
 try {
     insert customer;
@@ -20,29 +23,38 @@ try {
 } catch (DmlException error) {
     Database.rollback(start);
     throw error;
-}`,
-        after: `new DML()
+}`
+        },
+        after: {
+            thought: 'All or nothing. DML Lib links the contacts to the account and saves everything in one transaction.',
+            code: `new DML()
     .toInsert(customer)
     .toInsert(
         DML.Records(contacts)
             .withRelationship(Contact.AccountId, customer)
     )
     .commitTransaction();`
+        }
     }
 ];
 
 export default {
     async load() {
         const md = await createMarkdownRenderer(process.cwd());
-        const highlight = code => md.render('```apex:no-line-numbers\n' + code + '\n```');
+        const render = ({ thought, code }) => ({
+            thought,
+            lines: code.split('\n').length,
+            html: md.render('```apex:no-line-numbers\n' + code + '\n```')
+        });
 
         return {
             title: 'Your AI agent can write DML Lib code',
             intro: 'Add the free skills, and Claude Code, Cursor, Codex or GitHub Copilot knows the library.',
+            installLink: '/ai-skills#install',
             examples: examples.map(example => ({
                 ...example,
-                before: highlight(example.before),
-                after: highlight(example.after)
+                before: render(example.before),
+                after: render(example.after)
             }))
         };
     }
