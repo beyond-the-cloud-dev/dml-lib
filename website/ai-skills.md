@@ -1,5 +1,7 @@
 ---
 description: Free skills that teach AI coding agents how to save records in one unit of work and mock DML in tests with DML Lib.
+aside: false
+pageClass: ai-skills-page
 ---
 
 # AI Skills
@@ -8,12 +10,16 @@ Skills are short guides for AI coding agents, such as Claude Code, Cursor, Codex
 
 They are free and open source (MIT), like the library.
 
-| Skill | What it helps with |
-| --- | --- |
-| `dml-lib-unit-of-work` | Saving records, parents with children, rollback and partial success |
-| `dml-lib-testing` | Mocking DML in unit tests |
+| Skill | What it helps with | Source |
+| --- | --- | --- |
+| `dml-lib-unit-of-work` | Saving records, parents with children, rollback and partial success | [GitHub](https://github.com/beyond-the-cloud-dev/dml-lib/tree/main/skills/dml-lib-unit-of-work) |
+| `dml-lib-testing` | Mocking DML in unit tests | [GitHub](https://github.com/beyond-the-cloud-dev/dml-lib/tree/main/skills/dml-lib-testing) |
 
-[See the files on GitHub](https://github.com/beyond-the-cloud-dev/dml-lib/tree/main/skills)
+<llm-exclude>
+
+<AiSkillExample />
+
+</llm-exclude>
 
 ## Install
 
