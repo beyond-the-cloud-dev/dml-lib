@@ -50,7 +50,6 @@ export default {
         return {
             title: 'Your AI agent can write DML Lib code',
             intro: 'Add the free skills, and Claude Code, Cursor, Codex or GitHub Copilot knows the library.',
-            installLink: '/ai-skills#install',
             examples: examples.map(example => ({
                 ...example,
                 before: render(example.before),
